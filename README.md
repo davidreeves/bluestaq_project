@@ -117,7 +117,8 @@ Everything under `/v1` needs an `Authorization: Bearer` token. Only `/health` an
 | `PATCH /v1/notes/{id}/comments/{comment_id}` | Edit a comment | Its author |
 | `DELETE /v1/notes/{id}/comments/{comment_id}` | Delete a comment | Its author or a team admin |
 
-Lists take `limit` (up to 100) and `offset`. Errors use `application/problem+json`.
+Every list takes `limit` (up to 100) and `offset`, and returns `next_offset`, which is `null` on the
+last page. Errors use `application/problem+json`.
 
 ## Design choices
 
@@ -156,6 +157,20 @@ visibility.
 
 **The tradeoff:** a note cannot be shared with two teams, and there is no read-only role.
 
+**What happens when things change:**
+
+| Event | Result |
+|---|---|
+| A note's author leaves the team | The note stays with the team and they are still its author, but they cannot reach it unless they rejoin. Nobody else can make it private |
+| An admin deletes someone's note | It disappears for everyone, along with its comments |
+| A note is made private | Only its author can see it or its comments. Sharing it again brings the comments back |
+| Someone's email changes | They keep their account, and an invitation sent to the new address reaches them at their next request |
+| A team is no longer needed | Teams cannot be deleted yet. The database refuses to remove one that still has members or notes |
+
+Mistakes here would expose another team's information, so [the isolation tests](tests/security) try
+every endpoint that takes a note or team ID as a member and an admin of a different team, on both
+storage adapters.
+
 ### 3. Simultaneous edits are rejected, not merged or lost
 
 Since a whole team can edit a note, two people will eventually do so at once. Every edit must say
@@ -171,9 +186,13 @@ would be friendlier but far more complex than small teams need.
 - **Sign-in is external.** The service checks a token's signature, issuer, audience and expiry, and
   never handles passwords. Team membership stays in our database, so removing someone takes effect
   on their next request rather than when their token expires. The provider must include `email` and
-  `email_verified` claims, because invitations are matched by verified email.
+  `email_verified` claims, because invitations are matched by verified email. After
+  that first match, people are recognized by the token's permanent `sub`, not their email.
 - **PostgreSQL does the searching**, so there is no second system to run or keep in sync.
 - **Deletes are soft.** Rows are kept for recovery, though there is no restore endpoint yet.
+- **Logs hold no private content.** Each request is one JSON line with its path, status, duration and
+  user ID. Tokens, search text, note contents and error messages are left out, because a database
+  error can quote the row that failed. Errors record their type and location instead.
 - **Offset pagination** is simple and gives totals. A list can shift between pages if notes change.
 
 ## With more time
@@ -187,7 +206,7 @@ would be friendlier but far more complex than small teams need.
    provider can push changes through SCIM.
 2. **Edit history.** `updated_by` shows only the latest editor. Keeping each version would show who
    changed what and allow restoring earlier text.
-3. **Operations.** Continuous integration, an audit log, structured logs and metrics, rate limiting,
-   and a readiness check that includes the database.
+3. **Operations.** Continuous integration, an audit log, metrics, rate limiting, and a readiness check
+   that includes the database.
 4. **Cursor pagination**, if lists grow long enough for shifting pages to matter.
-5. **A read-only role and restoring deleted notes**, if teams ask for them.
+5. **A read-only role, deleting teams and restoring deleted notes**, if teams ask for them.
