@@ -1,0 +1,79 @@
+# Defaults here are for local development only. Override them in a .env file.
+name: team-notes
+
+x-service: &service
+  build:
+    context: .
+    target: runtime
+  image: team-notes:latest
+  environment: &service-environment
+    DATABASE_URL: postgresql+psycopg://notes:${POSTGRES_PASSWORD:-notes-dev-password}@db:5432/notes
+    JWT_ISSUER: ${JWT_ISSUER:-https://dev-issuer.example.com}
+    JWT_AUDIENCE: ${JWT_AUDIENCE:-team-notes}
+    JWT_SECRET: ${JWT_SECRET-development-only-secret-do-not-deploy}
+    JWT_JWKS_URL: ${JWT_JWKS_URL:-}
+    DEFAULT_TEAM: ${DEFAULT_TEAM:-}
+    DEFAULT_TEAM_ADMIN_EMAIL: ${DEFAULT_TEAM_ADMIN_EMAIL:-}
+    DOCS_ENABLED: ${DOCS_ENABLED:-true}
+
+services:
+  db:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: notes
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-notes-dev-password}
+      POSTGRES_DB: notes
+    volumes:
+      - notes-data:/var/lib/postgresql
+    healthcheck: &postgres-healthcheck
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U notes -d notes"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *service
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *service
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # In-memory database, so tests can never touch real notes.
+  test-db:
+    image: postgres:18.7-alpine
+    profiles: [test]
+    environment:
+      POSTGRES_USER: notes
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: notes
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck: *postgres-healthcheck
+
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    image: team-notes:test
+    environment:
+      TEST_DATABASE_URL: postgresql+psycopg://notes:test@test-db:5432/notes
+    depends_on:
+      test-db:
+        condition: service_healthy
+
+volumes:
+  notes-data:

@@ -1,0 +1,35 @@
+[project]
+name = "team-notes"
+version = "0.1.0"
+description = "A notes service shared by several small teams"
+requires-python = ">=3.14"
+dependencies = [
+    "alembic",
+    "fastapi",
+    "psycopg[binary]",
+    "pydantic[email]",
+    "pydantic-settings",
+    "pyjwt[crypto]",
+    "sqlalchemy",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = ["httpx2", "mypy", "pytest", "pytest-cov", "ruff"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers -p no:cacheprovider"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+strict = true
+files = ["app"]
