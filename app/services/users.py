@@ -19,8 +19,7 @@ class UserService:
 
     def authenticate(self, identity: Identity) -> User:
         user = self._users.get_by_subject(identity.subject)
-        if user is None:
-            user = self._register(identity)
+        user = self._register(identity) if user is None else self._refresh_email(user, identity)
         if self._default_team is not None:
             self._join(self._default_team, user)
         return user
@@ -47,6 +46,20 @@ class UserService:
                 raise IdentityRejected("This email belongs to another account.") from None
             return winner
         return user
+
+    def _refresh_email(self, user: User, identity: Identity) -> User:
+        """Follow email changes, so invitations sent to the new address reach this user."""
+        if not identity.email or not identity.email_verified:
+            return user
+        email = identity.email.lower()
+        if email == user.email:
+            return user
+        try:
+            self._users.change_email(user.id, email)
+        except DuplicateUser:
+            # Another account still holds it. That is no reason to refuse this sign-in.
+            return user
+        return replace(user, email=email)
 
     def _join(self, team: DefaultTeam, user: User) -> None:
         if self._teams.role_of(team.ID, user.id) is None:

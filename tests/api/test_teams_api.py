@@ -26,7 +26,7 @@ def test_member_lifecycle(alice, team_id):
     changed = alice.patch(f"{members}/{carol['user_id']}", json={"role": "member"})
     assert (changed.status_code, changed.json()["role"]) == (200, "member")
     page = alice.get(members, params={"limit": 2, "offset": 2}).json()
-    assert (page["total"], page["limit"], page["offset"]) == (3, 2, 2)
+    assert (page["total"], page["limit"], page["offset"], page["next_offset"]) == (3, 2, 2, None)
     assert [member["email"] for member in page["items"]] == ["carol@example.com"]
 
     assert alice.delete(f"{members}/{carol['user_id']}").status_code == 204

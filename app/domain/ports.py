@@ -45,6 +45,14 @@ class UserRepository(Protocol):
     def link(self, user: User) -> None:
         """Save the user's subject and name. Raise DuplicateUser if already linked."""
 
+    def change_email(self, user_id: UUID, email: str) -> None:
+        """Change a linked user's email.
+
+        If that address was invited but never signed in, the user takes over its team
+        memberships, keeping the higher role where both are in a team. Raise
+        DuplicateUser if the address belongs to another linked user.
+        """
+
 
 class TeamRepository(Protocol):
     def create(self, team: Team, admin_id: UUID) -> None: ...

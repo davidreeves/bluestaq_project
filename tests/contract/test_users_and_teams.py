@@ -135,3 +135,46 @@ def test_two_admins_leaving_at_once_cannot_empty_the_team(teams, alice, bob):
             teams.add_member(team.id, bob.id, Role.ADMIN)
             results = pool.map(leave, [team.id] * 2, [alice.id, bob.id])
             assert sorted(results) == ["left", "refused"]
+
+
+def test_email_can_change(users, alice):
+    users.change_email(alice.id, "new@example.com")
+    assert users.get(alice.id) == replace(alice, email="new@example.com")
+    assert users.get_by_email("alice@example.com") is None
+    users.change_email(alice.id, "new@example.com")  # repeating it is harmless
+
+
+def test_changing_email_takes_over_an_invitation_sent_to_it(users, teams, team, alice, bob):
+    """`bob` has never signed in: he is Alice's new address, invited as someone new."""
+    second = make_team("Alpha")
+    teams.create(second, bob.id)
+    users.change_email(alice.id, bob.email)
+    assert users.get(bob.id) is None
+    assert users.get_by_email(bob.email) == replace(alice, email=bob.email)
+    assert [(t.team, t.role) for t in teams.teams_of(alice.id)] == [
+        (second, Role.ADMIN),
+        (team, Role.ADMIN),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("current", "invited"), [(Role.MEMBER, Role.ADMIN), (Role.ADMIN, Role.MEMBER)]
+)
+def test_the_higher_role_wins_when_both_are_in_a_team(users, teams, alice, bob, current, invited):
+    """Otherwise a team could be left without an admin."""
+    team, owner = make_team(), make_user("owner")
+    users.add(owner)
+    teams.create(team, owner.id)
+    teams.add_member(team.id, alice.id, current)
+    teams.add_member(team.id, bob.id, invited)
+    users.change_email(alice.id, bob.email)
+    assert teams.role_of(team.id, alice.id) is Role.ADMIN
+    assert teams.members(team.id, limit=20, offset=0).total == 2
+
+
+def test_email_of_another_active_account_cannot_be_taken(users, alice):
+    carol = make_user("carol", subject="sub-carol")
+    users.add(carol)
+    with pytest.raises(DuplicateUser):
+        users.change_email(alice.id, carol.email)
+    assert (users.get(alice.id), users.get(carol.id)) == (alice, carol)

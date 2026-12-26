@@ -80,6 +80,18 @@ class PageOut[T](BaseModel):
     total: int
     limit: int
     offset: int
+    next_offset: int | None = Field(description="Where the next page starts, or null on the last")
+
+    @classmethod
+    def of(cls, items: list[T], total: int, limit: int, offset: int) -> Self:
+        end = offset + len(items)
+        return cls(
+            items=items,
+            total=total,
+            limit=limit,
+            offset=offset,
+            next_offset=end if items and end < total else None,
+        )
 
 
 # --- users and teams ---
@@ -211,7 +223,7 @@ def note_out(note: Note) -> NoteOut:
 
 def note_page(page: Page[NoteSummary], limit: int, offset: int) -> PageOut[NoteSummaryOut]:
     items = [NoteSummaryOut.model_validate(note) for note in page.items]
-    return PageOut(items=items, total=page.total, limit=limit, offset=offset)
+    return PageOut.of(items, page.total, limit, offset)
 
 
 def comment_out(comment: Comment) -> CommentOut:
@@ -220,9 +232,9 @@ def comment_out(comment: Comment) -> CommentOut:
 
 def comment_page(page: Page[Comment], limit: int, offset: int) -> PageOut[CommentOut]:
     items = [comment_out(comment) for comment in page.items]
-    return PageOut(items=items, total=page.total, limit=limit, offset=offset)
+    return PageOut.of(items, page.total, limit, offset)
 
 
 def member_page(page: Page[Member], limit: int, offset: int) -> PageOut[MemberOut]:
     items = [MemberOut.of(member) for member in page.items]
-    return PageOut(items=items, total=page.total, limit=limit, offset=offset)
+    return PageOut.of(items, page.total, limit, offset)

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, FastAPI
 
-from app.api import problems
+from app.api import problems, request_log
 from app.api.dependencies import authenticate
 from app.api.routes import comments, notes, teams
 from app.domain.ports import TokenVerifier
@@ -20,6 +20,7 @@ def create_app(
     app.state.services = services
     app.state.verifier = verifier
     problems.install(app)
+    request_log.install(app)
 
     # Authentication belongs to the router, so a new endpoint cannot forget it.
     v1 = APIRouter(prefix="/v1", dependencies=[Depends(authenticate)], responses=problems.RESPONSES)

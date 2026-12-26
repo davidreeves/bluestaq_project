@@ -3,7 +3,7 @@ do not depend on a database."""
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
 from threading import RLock
 from uuid import UUID
@@ -78,6 +78,24 @@ class MemoryUsers:
             if taken or self._store.users[user.id].subject is not None:
                 raise DuplicateUser("User is already linked.")
             self._store.users[user.id] = user
+
+    def change_email(self, user_id: UUID, email: str) -> None:
+        with self._store.lock:
+            holder = self.get_by_email(email)
+            if holder is not None and holder.id != user_id:
+                if holder.subject is not None:
+                    raise DuplicateUser("This email belongs to another account.")
+                self._take_over_invitation(holder.id, user_id)
+            self._store.users[user_id] = replace(self._store.users[user_id], email=email)
+
+    def _take_over_invitation(self, invited_id: UUID, user_id: UUID) -> None:
+        roles = self._store.roles
+        for team_id, member_id in list(roles):
+            if member_id == invited_id:
+                role = roles.pop((team_id, invited_id))
+                if role is Role.ADMIN or (team_id, user_id) not in roles:
+                    roles[team_id, user_id] = role
+        del self._store.users[invited_id]
 
 
 class MemoryTeams:

@@ -125,3 +125,20 @@ def test_comments(alice, bob, sign_in, note):
     assert sign_in("mallory").get(url).status_code == 404
     assert alice.delete(comment_url).status_code == 204  # Alice is the team admin
     assert alice.get(url).json()["total"] == 1
+
+
+def test_every_list_says_where_the_next_page_starts(alice, note, team_id):
+    alice.post("/v1/notes", json={"title": "Second"})
+    comments = f"/v1/notes/{note['id']}/comments"
+    for body in ("One", "Two"):
+        alice.post(comments, json={"body": body})
+
+    for url in ("/v1/notes", comments, f"/v1/teams/{team_id}/members"):
+
+        def next_offset(url=url, **params):
+            return alice.get(url, params=params).json()["next_offset"]
+
+        assert next_offset(limit=1) == 1
+        assert next_offset(limit=1, offset=1) is None
+        assert next_offset(limit=2) is None
+        assert next_offset(offset=50) is None

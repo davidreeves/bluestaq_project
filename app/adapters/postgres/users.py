@@ -1,12 +1,13 @@
 from dataclasses import asdict
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Engine, insert, select, update
+from sqlalchemy import ColumnElement, Connection, Engine, delete, insert, literal, select, update
+from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.exc import IntegrityError
 
-from app.adapters.postgres.tables import users
+from app.adapters.postgres.tables import memberships, users
 from app.domain.errors import DuplicateUser
-from app.domain.models import User
+from app.domain.models import Role, User
 
 
 class PostgresUsers:
@@ -43,7 +44,41 @@ class PostgresUsers:
         if not linked:
             raise DuplicateUser("User is already linked.")
 
+    def change_email(self, user_id: UUID, email: str) -> None:
+        holder_of_email = (
+            select(users.c.id, users.c.subject)
+            .where(users.c.email == email, users.c.id != user_id)
+            .with_for_update()
+        )
+        try:
+            with self._engine.begin() as connection:
+                holder = connection.execute(holder_of_email).one_or_none()
+                if holder is not None:
+                    if holder.subject is not None:
+                        raise DuplicateUser("This email belongs to another account.")
+                    _take_over_invitation(connection, holder.id, user_id)
+                connection.execute(update(users).where(users.c.id == user_id).values(email=email))
+        except IntegrityError as error:
+            raise DuplicateUser("This email belongs to another account.") from error
+
     def _find(self, condition: ColumnElement[bool]) -> User | None:
         with self._engine.connect() as connection:
             row = connection.execute(select(users).where(condition)).mappings().one_or_none()
         return User(**row) if row else None
+
+
+def _take_over_invitation(connection: Connection, invited_id: UUID, user_id: UUID) -> None:
+    """Someone who never signed in has no notes or comments, only memberships."""
+    invited = select(memberships.c.team_id, literal(user_id), memberships.c.role).where(
+        memberships.c.user_id == invited_id
+    )
+    move = upsert(memberships).from_select(["team_id", "user_id", "role"], invited)
+    connection.execute(
+        move.on_conflict_do_update(
+            index_elements=["team_id", "user_id"],
+            set_={"role": move.excluded.role},
+            where=move.excluded.role == Role.ADMIN,
+        )
+    )
+    connection.execute(delete(memberships).where(memberships.c.user_id == invited_id))
+    connection.execute(delete(users).where(users.c.id == invited_id))

@@ -67,10 +67,9 @@ def install(app: FastAPI) -> None:
         ]
         return _respond(HTTPStatus.UNPROCESSABLE_ENTITY, "The request is not valid.", errors=fields)
 
-    @app.exception_handler(Exception)
-    def unexpected_error(_: Request, __: Exception) -> JSONResponse:
-        # Starlette re-raises after this response, so the server still logs the traceback.
-        return _respond(HTTPStatus.INTERNAL_SERVER_ERROR, "Something went wrong.")
+
+def unexpected_error() -> JSONResponse:
+    return _respond(HTTPStatus.INTERNAL_SERVER_ERROR, "Something went wrong.")
 
 
 def _respond(

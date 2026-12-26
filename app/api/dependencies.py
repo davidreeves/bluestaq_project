@@ -28,13 +28,16 @@ AppServices = Annotated[Services, Depends(_services)]
 
 
 def authenticate(
+    request: Request,
     services: AppServices,
     verifier: Annotated[TokenVerifier, Depends(_verifier)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> User:
     if credentials is None:
         raise InvalidToken("A bearer token is required.")
-    return services.users.authenticate(verifier.verify(credentials.credentials))
+    user = services.users.authenticate(verifier.verify(credentials.credentials))
+    request.state.user_id = str(user.id)  # for the request log
+    return user
 
 
 CurrentUser = Annotated[User, Depends(authenticate)]
